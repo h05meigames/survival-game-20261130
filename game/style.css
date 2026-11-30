@@ -1,0 +1,97 @@
+/* EMBERVALE — HUD in the same wood-and-ember art as the world. */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #1d2416;
+  color: #f2e8d5;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+#app { max-width: 1300px; margin: 0 auto; padding: 10px 12px 18px; }
+header {
+  display: flex; justify-content: space-between; align-items: baseline;
+  border-bottom: 2px solid #4a5a34; padding-bottom: 6px; margin-bottom: 8px;
+}
+h1 { margin: 0; font-size: 26px; letter-spacing: 3px; color: #ffb347; }
+h1 span { font-size: 13px; letter-spacing: 1px; color: #c9b98f; font-weight: 400; }
+#clock-box { font-size: 15px; color: #ffe9a8; }
+#day-night.night { color: #9db8ff; }
+
+#hud { display: flex; gap: 16px; align-items: stretch; margin-bottom: 8px; }
+.bars { flex: 1; display: flex; flex-direction: column; gap: 5px; justify-content: center; }
+.bar-row { display: flex; align-items: center; gap: 8px; }
+.bar-label { width: 86px; font-size: 13px; }
+.bar { flex: 1; height: 14px; background: #10160b; border: 1px solid #4a5a34; border-radius: 7px; overflow: hidden; }
+.fill { height: 100%; transition: width 0.25s; }
+.fill.health { background: linear-gradient(#ff8a7a, #d63c2a); }
+.fill.hunger { background: linear-gradient(#ffc46b, #e08a1e); }
+.fill.warmth { background: linear-gradient(#ffb347, #ff5e2e); }
+.fill.low { animation: pulse 0.8s infinite alternate; }
+@keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.7); } }
+.bar-num { width: 30px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+#inventory { display: flex; gap: 6px; }
+.slot {
+  min-width: 64px; padding: 6px 8px 4px; text-align: center;
+  background: #2c3a20; border: 1px solid #4a5a34; border-radius: 8px;
+  font-size: 17px; line-height: 1.1;
+}
+.slot span { font-weight: 700; font-size: 16px; }
+.slot label { display: block; font-size: 10px; color: #c9b98f; margin-top: 2px; }
+
+#stage { position: relative; }
+#game {
+  display: block; width: 100%; height: auto;
+  border: 2px solid #4a5a34; border-radius: 8px;
+  background: #5d7d3a; cursor: crosshair;
+}
+#messages {
+  position: absolute; left: 12px; bottom: 44px;
+  font-size: 13px; line-height: 1.5; text-shadow: 0 1px 3px #000;
+  pointer-events: none; color: #ffe9a8;
+}
+#objective {
+  position: absolute; left: 12px; top: 10px;
+  font-size: 14px; font-weight: 600; color: #fff;
+  text-shadow: 0 1px 4px #000, 0 0 12px rgba(0,0,0,0.6);
+  pointer-events: none; max-width: 70%;
+}
+.overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center;
+  background: rgba(12, 18, 8, 0.82); border-radius: 8px; padding: 24px;
+}
+.overlay.hidden { display: none; }
+.overlay h2 { margin: 0 0 6px; font-size: 44px; letter-spacing: 6px; color: #ffb347; }
+.overlay .tagline { font-style: italic; color: #ffe9a8; margin: 0 0 14px; }
+.overlay p { max-width: 560px; line-height: 1.55; margin: 6px 0; }
+.overlay .keys { font-size: 13px; color: #c9b98f; }
+.overlay button, #btn-again {
+  margin-top: 14px; padding: 12px 28px; font-size: 17px; font-weight: 700;
+  color: #1d2416; background: #ffb347; border: none; border-radius: 8px; cursor: pointer;
+}
+.overlay button:hover { background: #ffc46b; }
+
+#build-bar {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  margin-top: 8px; padding: 8px 10px;
+  background: #2c3a20; border: 1px solid #4a5a34; border-radius: 8px;
+}
+.build-title { font-weight: 700; color: #ffe9a8; }
+.build-btn {
+  padding: 7px 12px; font-size: 14px; color: #f2e8d5;
+  background: #3d4f2a; border: 1px solid #6b7d4a; border-radius: 7px; cursor: pointer;
+}
+.build-btn:hover { background: #4a5f34; }
+.build-btn.selected { background: #ffb347; color: #1d2416; border-color: #ffb347; font-weight: 700; }
+.build-btn.unaffordable { opacity: 0.55; }
+.build-btn kbd {
+  background: rgba(0,0,0,0.3); border-radius: 4px; padding: 1px 5px; font-size: 11px;
+}
+.build-btn .cost { font-size: 12px; color: #ffe9a8; }
+.build-btn.selected .cost { color: #1d2416; }
+.build-hint { font-size: 12px; color: #c9b98f; }
+.mute-btn {
+  margin-left: auto; padding: 7px 12px; font-size: 13px; color: #f2e8d5;
+  background: transparent; border: 1px solid #6b7d4a; border-radius: 7px; cursor: pointer;
+}
+footer { margin-top: 8px; font-size: 12.5px; color: #a8b08a; line-height: 1.5; }
