@@ -1,4 +1,4 @@
-// EMBERVALE entry point, rewritten in the post-open session.
+// EMBERVALE entry point — second in-session rewrite.
 // The loop, the HUD, and what a click means: gather by day, build
 // before dark, keep the fire lit, and drive the wolves off at night.
 import { PLAYER, RECIPES, VIEW, WORLD } from './config.js';
@@ -12,9 +12,9 @@ import {
 } from './world.js';
 import { axeAttack, stepWolves } from './wolves.js';
 
-const params = new URLSearchParams(window.location.search);
-const shotName = params.get('shot');
-const seedParam = Number(params.get('seed') || 7);
+const query = new URLSearchParams(window.location.search);
+const shotName = query.get('shot');
+const seedParam = Number(query.get('seed') || 7);
 
 const canvas = document.getElementById('game');
 const renderer = createRenderer(canvas);
@@ -27,38 +27,40 @@ input.screenToWorld = (sx, sy) => {
 };
 
 // ---- HUD ----
-function collectHud() {
-  const hud = {
-    health: document.getElementById('bar-health'),
-    hunger: document.getElementById('bar-hunger'),
-    warmth: document.getElementById('bar-warmth'),
-    healthText: document.getElementById('health-text'),
-    hungerText: document.getElementById('hunger-text'),
-    warmthText: document.getElementById('warmth-text'),
-    clock: document.getElementById('clock'),
-    dayNight: document.getElementById('day-night'),
-    messages: document.getElementById('messages'),
-    objective: document.getElementById('objective'),
-    inv: {},
-    buildButtons: {},
-  };
-  for (const item of ['wood', 'stone', 'berry', 'fiber', 'meat']) {
-    hud.inv[item] = document.getElementById(`inv-${item}`);
-  }
-  for (const key of Object.keys(RECIPES)) {
-    hud.buildButtons[key] = document.getElementById(`build-${key}`);
-  }
-  return hud;
-}
+// One table names every HUD element, so the wiring is a loop, not a
+// dozen near-identical getElementById lines.
+const HUD_IDS = {
+  health: 'bar-health',
+  hunger: 'bar-hunger',
+  warmth: 'bar-warmth',
+  healthText: 'health-text',
+  hungerText: 'hunger-text',
+  warmthText: 'warmth-text',
+  clock: 'clock',
+  dayNight: 'day-night',
+  messages: 'messages',
+  objective: 'objective',
+};
 
-const hud = collectHud();
+const hud = { inv: {}, buildButtons: {} };
+for (const [name, id] of Object.entries(HUD_IDS)) {
+  hud[name] = document.getElementById(id);
+}
+for (const item of ['wood', 'stone', 'berry', 'fiber', 'meat']) {
+  hud.inv[item] = document.getElementById(`inv-${item}`);
+}
+for (const key of Object.keys(RECIPES)) {
+  hud.buildButtons[key] = document.getElementById(`build-${key}`);
+}
 
 /** "5 wood + 3 stone" for a recipe, skipping the label/key/hint fields. */
 function recipeCost(recipe) {
-  return Object.entries(recipe)
-    .filter(([item]) => item !== 'label' && item !== 'key' && item !== 'hint')
-    .map(([item, cost]) => `${cost} ${item}`)
-    .join(' + ');
+  const parts = [];
+  for (const [item, cost] of Object.entries(recipe)) {
+    if (item === 'label' || item === 'key' || item === 'hint') continue;
+    parts.push(`${cost} ${item}`);
+  }
+  return parts.join(' + ');
 }
 
 function say(text) {
@@ -67,12 +69,12 @@ function say(text) {
 }
 
 function selectBuild(key) {
-  const p = world.player;
-  if (world.over || p.dead) return;
-  if (p.build === key) {
-    p.build = null;
+  const hero = world.player;
+  if (world.over || hero.dead) return;
+  if (hero.build === key) {
+    hero.build = null;
   } else if (canAfford(world, key)) {
-    p.build = key;
+    hero.build = key;
     sfx.click();
   } else {
     say(`Need ${recipeCost(RECIPES[key])} for a ${RECIPES[key].label}.`);
@@ -81,47 +83,55 @@ function selectBuild(key) {
 }
 
 function refreshBuildButtons() {
-  const p = world.player;
+  const hero = world.player;
   for (const [key, btn] of Object.entries(hud.buildButtons)) {
-    btn.classList.toggle('selected', p.build === key);
+    btn.classList.toggle('selected', hero.build === key);
     btn.classList.toggle('unaffordable', !canAfford(world, key));
     btn.querySelector('.cost').textContent = recipeCost(RECIPES[key]);
   }
 }
 
+const OBJECTIVES = {
+  dead: 'You did not survive.',
+  nightFire: 'Night: stay in the firelight — wolves fear the flame.',
+  nightCold: 'Night! You are freezing — build a campfire (1) now!',
+  noFire: 'Gather wood + stone, then build a campfire (1) before dark.',
+  hungry: 'You are hungry — eat berries (Q) or gather more.',
+  settled: 'Campfire lit. Gather, build walls (2), survive the night.',
+};
+
 function objectiveText() {
-  if (world.over) return world.player.dead ? 'You did not survive.' : '';
+  if (world.over) return world.player.dead ? OBJECTIVES.dead : '';
   const hasFire = world.structures.some((s) => s.type === 'campfire');
-  if (isNight(world)) {
-    return hasFire
-      ? 'Night: stay in the firelight — wolves fear the flame.'
-      : 'Night! You are freezing — build a campfire (1) now!';
-  }
-  if (!hasFire) return 'Gather wood + stone, then build a campfire (1) before dark.';
-  if (world.player.hunger < 40) return 'You are hungry — eat berries (Q) or gather more.';
-  return 'Campfire lit. Gather, build walls (2), survive the night.';
+  if (isNight(world)) return hasFire ? OBJECTIVES.nightFire : OBJECTIVES.nightCold;
+  if (!hasFire) return OBJECTIVES.noFire;
+  if (world.player.hunger < 40) return OBJECTIVES.hungry;
+  return OBJECTIVES.settled;
 }
 
 function escapeHtml(text) {
-  return text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+  return text.replace(/[&<>"]/g, (c) => entities[c]);
 }
 
 function refreshHud() {
-  const p = world.player;
-  hud.health.style.width = `${p.health}%`;
-  hud.hunger.style.width = `${p.hunger}%`;
-  hud.warmth.style.width = `${p.warmth}%`;
-  hud.healthText.textContent = `${Math.ceil(p.health)}`;
-  hud.hungerText.textContent = `${Math.ceil(p.hunger)}`;
-  hud.warmthText.textContent = `${Math.ceil(p.warmth)}`;
-  hud.health.classList.toggle('low', p.health < 30);
-  hud.hunger.classList.toggle('low', p.hunger < 30);
-  hud.warmth.classList.toggle('low', p.warmth < 30);
+  const hero = world.player;
+  const bars = [
+    ['health', hero.health],
+    ['hunger', hero.hunger],
+    ['warmth', hero.warmth],
+  ];
+  for (const [name, value] of bars) {
+    hud[name].style.width = `${value}%`;
+    hud[`${name}Text`].textContent = `${Math.ceil(value)}`;
+    hud[name].classList.toggle('low', value < 30);
+  }
   hud.clock.textContent = clockLabel(world);
-  hud.dayNight.textContent = isNight(world) ? '🌙 Night' : '☀️ Day';
-  hud.dayNight.classList.toggle('night', isNight(world));
+  const night = isNight(world);
+  hud.dayNight.textContent = night ? '🌙 Night' : '☀️ Day';
+  hud.dayNight.classList.toggle('night', night);
   for (const [item, el] of Object.entries(hud.inv)) {
-    el.textContent = String(p.inventory[item] || 0);
+    el.textContent = String(hero.inventory[item] || 0);
   }
   hud.messages.innerHTML = world.messages
     .map((m) => `<div>${escapeHtml(m.text)}</div>`)
@@ -161,10 +171,13 @@ function toggleMute() {
 
 function showGameOver() {
   const nights = world.day - 1;
-  overStats.textContent =
-    `Survived ${nights} night${nights === 1 ? '' : 's'} · ` +
-    `${world.stats.gathered} gathered · ${world.stats.built} built · ` +
-    `${world.stats.wolvesDrivenOff} wolves driven off`;
+  const bits = [
+    `Survived ${nights} night${nights === 1 ? '' : 's'}`,
+    `${world.stats.gathered} gathered`,
+    `${world.stats.built} built`,
+    `${world.stats.wolvesDrivenOff} wolves driven off`,
+  ];
+  overStats.textContent = bits.join(' · ');
   overOverlay.classList.remove('hidden');
   sfx.gameOver();
 }
@@ -209,13 +222,14 @@ input.onClick = (wx, wy) => {
     beginGame();
     return;
   }
-  const p = world.player;
-  if (p.dead || world.over || world.paused) return;
-  p.facing = wx >= p.x ? 1 : -1;
-  if (p.build) {
-    if (buildAt(world, p.build, wx, wy)) {
+  const hero = world.player;
+  if (hero.dead || world.over || world.paused) return;
+  hero.facing = wx >= hero.x ? 1 : -1;
+  if (hero.build) {
+    const placed = buildAt(world, hero.build, wx, wy);
+    if (placed) {
       sfx.build();
-      if (!canAfford(world, p.build)) p.build = null;
+      if (!canAfford(world, hero.build)) hero.build = null;
     } else {
       sfx.click();
       say('Cannot build there — too close to something.');
@@ -234,43 +248,43 @@ input.onClick = (wx, wy) => {
 };
 
 // ---- Movement + collision ----
+/** Push (nx, ny) out of a circle of `min` around (cx, cy), if inside. */
+function pushOutOfCircle(nx, ny, cx, cy, min) {
+  const d = Math.hypot(cx - nx, cy - ny);
+  if (d >= min || d === 0) return [nx, ny];
+  return [cx + ((nx - cx) / d) * min, cy + ((ny - cy) / d) * min];
+}
+
 function stepPlayer(dt) {
-  const p = world.player;
-  if (p.dead || world.over || world.paused) return;
+  const hero = world.player;
+  if (hero.dead || world.over || world.paused) return;
   const mv = moveVector(input);
-  p.vx = mv.x * PLAYER.speed;
-  p.vy = mv.y * PLAYER.speed;
-  if (mv.x !== 0) p.facing = mv.x > 0 ? 1 : -1;
-  let nx = Math.max(24, Math.min(WORLD.width - 24, p.x + p.vx * dt));
-  let ny = Math.max(24, Math.min(WORLD.height - 24, p.y + p.vy * dt));
+  hero.vx = mv.x * PLAYER.speed;
+  hero.vy = mv.y * PLAYER.speed;
+  if (mv.x !== 0) hero.facing = mv.x > 0 ? 1 : -1;
+  const clampX = (v) => Math.max(24, Math.min(WORLD.width - 24, v));
+  const clampY = (v) => Math.max(24, Math.min(WORLD.height - 24, v));
+  let nx = clampX(hero.x + hero.vx * dt);
+  let ny = clampY(hero.y + hero.vy * dt);
   // Resources and structures are solid: slide around them.
   const body = 22 + PLAYER.radius * 0.6;
   for (const r of world.resources) {
-    const d = Math.hypot(r.x - nx, r.y - ny);
-    if (d < body && d > 0) {
-      nx = r.x + ((nx - r.x) / d) * body;
-      ny = r.y + ((ny - r.y) / d) * body;
-    }
+    [nx, ny] = pushOutOfCircle(nx, ny, r.x, r.y, body);
   }
   for (const s of world.structures) {
     if (s.type === 'wall') {
       // A wall is a fence line: slide along it, never through it.
-      if (nx > s.x - 34 && nx < s.x + 34 && Math.abs(ny - s.y) < 16) ny = p.y;
+      if (nx > s.x - 34 && nx < s.x + 34 && Math.abs(ny - s.y) < 16) ny = hero.y;
       continue;
     }
-    const d = Math.hypot(s.x - nx, s.y - ny);
-    const min = 26 + PLAYER.radius * 0.6;
-    if (d < min && d > 0) {
-      nx = s.x + ((nx - s.x) / d) * min;
-      ny = s.y + ((ny - s.y) / d) * min;
-    }
+    [nx, ny] = pushOutOfCircle(nx, ny, s.x, s.y, 26 + PLAYER.radius * 0.6);
   }
-  if (wallBlocks(world, p.x, p.y, nx, ny)) {
-    nx = p.x;
-    ny = p.y;
+  if (wallBlocks(world, hero.x, hero.y, nx, ny)) {
+    nx = hero.x;
+    ny = hero.y;
   }
-  p.x = nx;
-  p.y = ny;
+  hero.x = nx;
+  hero.y = ny;
 }
 
 // ---- Main loop ----
