@@ -1,6 +1,7 @@
-// EMBERVALE world: the clearing, its gatherable resources, what the
-// player builds, and the day/night clock. No rendering here — render.js
-// draws whatever this state holds.
+// EMBERVALE world, rewritten in the post-open session.
+// The clearing, its gatherable resources, what the player builds, and
+// the day/night clock with hunger, warmth and health. No rendering
+// here — render.js draws whatever state this file holds.
 import {
   CAMPFIRE, CYCLE_SECONDS, DAY_SECONDS, FOOD, GATHER, NIGHT_SECONDS, PLAYER,
   RECIPES, SHELTER, START, WOLF, WORLD,
@@ -12,16 +13,16 @@ export const KIND_ROCK = 'rock';
 export const KIND_BUSH = 'bush';
 export const KIND_GRASS = 'grass';
 
-const RESOURCE_KINDS = [KIND_TREE, KIND_ROCK, KIND_BUSH, KIND_GRASS];
+const KINDS_IN_ORDER = [KIND_TREE, KIND_ROCK, KIND_BUSH, KIND_GRASS];
 
-/** A fresh world for `seed`. Resources scatter away from the centre clearing. */
+/** A fresh world for `seed`: the clearing, the player, and the day. */
 export function createWorld(seed) {
   const rng = makeRng(seed);
   const world = {
     seed,
-    time: 6, // seconds into the current cycle; 0..DAY_SECONDS is daylight
+    time: 6, // seconds into the cycle; daylight runs 0..DAY_SECONDS
     day: 1,
-    night: 0, // nights survived so far
+    night: 0,
     over: false,
     won: false,
     paused: false,
@@ -37,32 +38,32 @@ export function createWorld(seed) {
       health: START.health,
       hunger: START.hunger,
       warmth: START.warmth,
-      swing: 0, // axe-swing animation timer
-      hurt: 0, // hurt-flash timer
+      swing: 0,
+      hurt: 0,
       inventory: { ...START.inventory },
-      build: null, // recipe key being placed, or null
+      build: null,
       dead: false,
     },
     resources: [],
     structures: [],
     wolves: [],
-    floaters: [], // "+2 Wood" popups
+    floaters: [],
     messages: [],
     stats: { gathered: 0, built: 0, wolvesDrivenOff: 0, eaten: 0 },
   };
-  scatterResources(world, rng);
+  plantResources(world, rng);
   return world;
 }
 
-function scatterResources(world, rng) {
+function plantResources(world, rng) {
   const cx = WORLD.width / 2;
   const cy = WORLD.height / 2;
   const counts = { [KIND_TREE]: 46, [KIND_ROCK]: 22, [KIND_BUSH]: 20, [KIND_GRASS]: 30 };
-  for (const kind of RESOURCE_KINDS) {
+  for (const kind of KINDS_IN_ORDER) {
     for (let i = 0; i < counts[kind]; i += 1) {
       let x = 0;
       let y = 0;
-      // Keep the spawn clearing open so the player can see and move.
+      // The spawn clearing stays open so the player can see and move.
       do {
         x = 60 + rng() * (WORLD.width - 120);
         y = 60 + rng() * (WORLD.height - 120);
@@ -80,7 +81,7 @@ function scatterResources(world, rng) {
   }
 }
 
-/** 0..1 through the cycle; < DAY_SECONDS/CYCLE is daylight. */
+/** 0..1 through the cycle; below DAY_SECONDS/CYCLE_SECONDS is daylight. */
 export function cycleFraction(world) {
   return world.time / CYCLE_SECONDS;
 }
@@ -89,25 +90,25 @@ export function isNight(world) {
   return world.time >= DAY_SECONDS;
 }
 
-/** 0 (full day) .. 1 (deep night): how dark the world is drawn. */
+/** 0 in full daylight, 1 in deep night: how dark the world is drawn. */
 export function darkness(world) {
   const t = world.time;
   if (t < DAY_SECONDS - 8) return 0;
-  if (t < DAY_SECONDS) return (t - (DAY_SECONDS - 8)) / 8 * 0.55;
-  if (t < DAY_SECONDS + 8) return 0.55 + (t - DAY_SECONDS) / 8 * 0.45;
+  if (t < DAY_SECONDS) return ((t - (DAY_SECONDS - 8)) / 8) * 0.55;
+  if (t < DAY_SECONDS + 8) return 0.55 + ((t - DAY_SECONDS) / 8) * 0.45;
   if (t < CYCLE_SECONDS - 8) return 1;
-  return 1 - (t - (CYCLE_SECONDS - 8)) / 8;
+  return 1 - ((t - (CYCLE_SECONDS - 8)) / 8);
 }
 
 export function clockLabel(world) {
   const hour = isNight(world)
-    ? 20 + Math.floor((world.time - DAY_SECONDS) / NIGHT_SECONDS * 10)
-    : 6 + Math.floor(world.time / DAY_SECONDS * 14);
-  const hh = hour >= 24 ? hour - 24 : hour;
-  return `Day ${world.day} · ${String(hh).padStart(2, '0')}:00 ${isNight(world) ? 'Night' : 'Day'}`;
+    ? 20 + Math.floor(((world.time - DAY_SECONDS) / NIGHT_SECONDS) * 10)
+    : 6 + Math.floor((world.time / DAY_SECONDS) * 14);
+  const shown = hour >= 24 ? hour - 24 : hour;
+  return `Day ${world.day} · ${String(shown).padStart(2, '0')}:00 ${isNight(world) ? 'Night' : 'Day'}`;
 }
 
-/** Nearest campfire / shelter to (x, y) within `radius`, or null. */
+/** The nearest structure of `type` to (x, y) inside `radius`, or null. */
 export function nearestStructure(world, type, x, y, radius) {
   let best = null;
   let bestDist = radius;
@@ -139,17 +140,17 @@ export function addFloater(world, x, y, text, color) {
   world.floaters.push({ x, y, text, color: color || '#ffe9a8', life: 1.2 });
 }
 
-function giveYield(world, kind) {
+function grantYield(world, kind) {
   const p = world.player;
-  const yieldOf = GATHER[kind].yield;
-  for (const [item, amount] of Object.entries(yieldOf)) {
+  for (const [item, amount] of Object.entries(GATHER[kind].yield)) {
     p.inventory[item] = (p.inventory[item] || 0) + amount;
     addFloater(world, p.x, p.y - 30, `+${amount} ${item}`, '#ffe9a8');
   }
   world.stats.gathered += 1;
 }
 
-/** Chop / gather the resource under the player's axe. Returns true if it hit something. */
+/** Chop or gather the resource under the axe. Returns 'gathered',
+ *  'hit', or false when nothing is in reach. */
 export function gatherAt(world, wx, wy) {
   const p = world.player;
   if (p.dead || world.over) return false;
@@ -166,16 +167,14 @@ export function gatherAt(world, wx, wy) {
   p.swing = 0.28;
   best.hits -= 1;
   best.wobble += 0.5;
-  if (best.hits <= 0) {
-    giveYield(world, best.kind);
-    world.resources.splice(world.resources.indexOf(best), 1);
-    addMessage(world, `Gathered ${GATHER[best.kind].label}.`);
-    return 'gathered';
-  }
-  return 'hit';
+  if (best.hits > 0) return 'hit';
+  grantYield(world, best.kind);
+  world.resources.splice(world.resources.indexOf(best), 1);
+  addMessage(world, `Gathered ${GATHER[best.kind].label}.`);
+  return 'gathered';
 }
 
-/** Can the player afford `recipeKey`? */
+/** Does the player hold every item a recipe asks for? */
 export function canAfford(world, recipeKey) {
   const recipe = RECIPES[recipeKey];
   const inv = world.player.inventory;
@@ -183,23 +182,28 @@ export function canAfford(world, recipeKey) {
     item === 'label' || item === 'key' || item === 'hint' || (inv[item] || 0) >= cost);
 }
 
-/** Spend the recipe and place the structure at (x, y). Returns the structure or null. */
+function spendRecipe(world, recipeKey) {
+  const recipe = RECIPES[recipeKey];
+  const inv = world.player.inventory;
+  for (const [item, cost] of Object.entries(recipe)) {
+    if (item === 'label' || item === 'key' || item === 'hint') continue;
+    inv[item] -= cost;
+  }
+}
+
+/** Pay the recipe and place the structure at (x, y), or null when the
+ *  spot is out of bounds, too close to something, or unaffordable. */
 export function buildAt(world, recipeKey, x, y) {
   const recipe = RECIPES[recipeKey];
   if (!recipe || !canAfford(world, recipeKey)) return null;
   if (x < 50 || y < 50 || x > WORLD.width - 50 || y > WORLD.height - 50) return null;
-  // Do not stack structures on top of each other or on a resource.
   for (const s of world.structures) {
     if (Math.hypot(s.x - x, s.y - y) < 64) return null;
   }
   for (const r of world.resources) {
     if (Math.hypot(r.x - x, r.y - y) < 44) return null;
   }
-  const inv = world.player.inventory;
-  for (const [item, cost] of Object.entries(recipe)) {
-    if (item === 'label' || item === 'key' || item === 'hint') continue;
-    inv[item] -= cost;
-  }
+  spendRecipe(world, recipeKey);
   const structure = { type: recipeKey, x, y, lit: recipeKey === 'campfire', born: world.time };
   world.structures.push(structure);
   world.stats.built += 1;
@@ -222,22 +226,7 @@ export function eat(world, item) {
   return true;
 }
 
-/** A wall blocks a wolf: true when the segment (x,y)->(nx,ny) crosses a wall. */
-export function wallBlocks(world, x, y, nx, ny) {
-  for (const s of world.structures) {
-    if (s.type !== 'wall') continue;
-    // Walls are short horizontal fences; treat them as a 64-wide, 10-tall bar.
-    const minX = s.x - 32;
-    const maxX = s.x + 32;
-    const minY = s.y - 5;
-    const maxY = s.y + 5;
-    if (segmentsCross(x, y, nx, ny, minX, minY, maxX, minY) ||
-        segmentsCross(x, y, nx, ny, minX, maxY, maxX, maxY)) return true;
-  }
-  return false;
-}
-
-function segmentsCross(x1, y1, x2, y2, x3, y3, x4, y4) {
+function linesCross(x1, y1, x2, y2, x3, y3, x4, y4) {
   const d = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3);
   if (d === 0) return false;
   const t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / d;
@@ -245,7 +234,22 @@ function segmentsCross(x1, y1, x2, y2, x3, y3, x4, y4) {
   return t >= 0 && t <= 1 && u >= 0 && u <= 1;
 }
 
-/** Advance the clock, hunger, warmth and health by `dt` seconds. */
+/** True when the step (x, y) -> (nx, ny) would cross a palisade wall.
+ *  Walls are short horizontal fences: a 64-wide, 10-tall bar. */
+export function wallBlocks(world, x, y, nx, ny) {
+  for (const s of world.structures) {
+    if (s.type !== 'wall') continue;
+    const left = s.x - 32;
+    const right = s.x + 32;
+    const top = s.y - 5;
+    const bottom = s.y + 5;
+    if (linesCross(x, y, nx, ny, left, top, right, top) ||
+        linesCross(x, y, nx, ny, left, bottom, right, bottom)) return true;
+  }
+  return false;
+}
+
+/** Hunger, warmth and health, one step at a time. */
 export function stepNeeds(world, dt) {
   const p = world.player;
   if (p.dead || world.over) return;
@@ -268,7 +272,7 @@ export function stepNeeds(world, dt) {
     world.over = true;
     addMessage(world, `You did not survive Day ${world.day}.`);
   }
-  // Weather drifts on its own schedule.
+  // The weather drifts on its own schedule, rain or clear.
   world.rainTimer -= dt;
   if (world.rainTimer <= 0) {
     world.raining = !world.raining;
@@ -276,7 +280,7 @@ export function stepNeeds(world, dt) {
   }
 }
 
-/** Advance the day/night clock; returns 'dawn' | 'dusk' | null on a transition. */
+/** Advance the day/night clock; 'dawn' | 'dusk' | null on a transition. */
 export function stepClock(world, dt) {
   const wasNight = isNight(world);
   world.time += dt;
@@ -290,7 +294,7 @@ export function stepClock(world, dt) {
   return null;
 }
 
-/** Advance floaters and animation timers. */
+/** Floaters rise and fade; swing, hurt and wobble timers decay. */
 export function stepFx(world, dt) {
   const p = world.player;
   p.swing = Math.max(0, p.swing - dt);

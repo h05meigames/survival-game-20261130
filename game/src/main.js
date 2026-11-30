@@ -1,6 +1,6 @@
-// EMBERVALE entry point: the loop, the HUD, and what a click means.
-// Survive: gather by day, build before dark, keep the fire lit, and
-// drive the wolves off when night comes.
+// EMBERVALE entry point, rewritten in the post-open session.
+// The loop, the HUD, and what a click means: gather by day, build
+// before dark, keep the fire lit, and drive the wolves off at night.
 import { PLAYER, RECIPES, VIEW, WORLD } from './config.js';
 import { createInput, moveVector } from './input.js';
 import { createRenderer, render } from './render.js';
@@ -27,27 +27,43 @@ input.screenToWorld = (sx, sy) => {
 };
 
 // ---- HUD ----
-const hud = {
-  health: document.getElementById('bar-health'),
-  hunger: document.getElementById('bar-hunger'),
-  warmth: document.getElementById('bar-warmth'),
-  healthText: document.getElementById('health-text'),
-  hungerText: document.getElementById('hunger-text'),
-  warmthText: document.getElementById('warmth-text'),
-  clock: document.getElementById('clock'),
-  dayNight: document.getElementById('day-night'),
-  messages: document.getElementById('messages'),
-  objective: document.getElementById('objective'),
-  inv: {},
-  buildButtons: {},
-};
-for (const item of ['wood', 'stone', 'berry', 'fiber', 'meat']) {
-  hud.inv[item] = document.getElementById(`inv-${item}`);
+function collectHud() {
+  const hud = {
+    health: document.getElementById('bar-health'),
+    hunger: document.getElementById('bar-hunger'),
+    warmth: document.getElementById('bar-warmth'),
+    healthText: document.getElementById('health-text'),
+    hungerText: document.getElementById('hunger-text'),
+    warmthText: document.getElementById('warmth-text'),
+    clock: document.getElementById('clock'),
+    dayNight: document.getElementById('day-night'),
+    messages: document.getElementById('messages'),
+    objective: document.getElementById('objective'),
+    inv: {},
+    buildButtons: {},
+  };
+  for (const item of ['wood', 'stone', 'berry', 'fiber', 'meat']) {
+    hud.inv[item] = document.getElementById(`inv-${item}`);
+  }
+  for (const key of Object.keys(RECIPES)) {
+    hud.buildButtons[key] = document.getElementById(`build-${key}`);
+  }
+  return hud;
 }
-for (const key of Object.keys(RECIPES)) {
-  const btn = document.getElementById(`build-${key}`);
-  hud.buildButtons[key] = btn;
-  btn.addEventListener('click', () => selectBuild(key));
+
+const hud = collectHud();
+
+/** "5 wood + 3 stone" for a recipe, skipping the label/key/hint fields. */
+function recipeCost(recipe) {
+  return Object.entries(recipe)
+    .filter(([item]) => item !== 'label' && item !== 'key' && item !== 'hint')
+    .map(([item, cost]) => `${cost} ${item}`)
+    .join(' + ');
+}
+
+function say(text) {
+  world.messages.unshift({ text, at: world.time, day: world.day });
+  if (world.messages.length > 4) world.messages.pop();
 }
 
 function selectBuild(key) {
@@ -59,13 +75,7 @@ function selectBuild(key) {
     p.build = key;
     sfx.click();
   } else {
-    const recipe = RECIPES[key];
-    const need = Object.entries(recipe)
-      .filter(([item]) => item !== 'label' && item !== 'key' && item !== 'hint')
-      .map(([item, cost]) => `${cost} ${item}`)
-      .join(' + ');
-    world.messages.unshift({ text: `Need ${need} for a ${recipe.label}.`, at: world.time, day: world.day });
-    if (world.messages.length > 4) world.messages.pop();
+    say(`Need ${recipeCost(RECIPES[key])} for a ${RECIPES[key].label}.`);
   }
   refreshBuildButtons();
 }
@@ -75,13 +85,25 @@ function refreshBuildButtons() {
   for (const [key, btn] of Object.entries(hud.buildButtons)) {
     btn.classList.toggle('selected', p.build === key);
     btn.classList.toggle('unaffordable', !canAfford(world, key));
-    const recipe = RECIPES[key];
-    const cost = Object.entries(recipe)
-      .filter(([item]) => item !== 'label' && item !== 'key' && item !== 'hint')
-      .map(([item, c]) => `${c} ${item}`)
-      .join(' + ');
-    btn.querySelector('.cost').textContent = cost;
+    btn.querySelector('.cost').textContent = recipeCost(RECIPES[key]);
   }
+}
+
+function objectiveText() {
+  if (world.over) return world.player.dead ? 'You did not survive.' : '';
+  const hasFire = world.structures.some((s) => s.type === 'campfire');
+  if (isNight(world)) {
+    return hasFire
+      ? 'Night: stay in the firelight — wolves fear the flame.'
+      : 'Night! You are freezing — build a campfire (1) now!';
+  }
+  if (!hasFire) return 'Gather wood + stone, then build a campfire (1) before dark.';
+  if (world.player.hunger < 40) return 'You are hungry — eat berries (Q) or gather more.';
+  return 'Campfire lit. Gather, build walls (2), survive the night.';
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
 function refreshHud() {
@@ -108,21 +130,8 @@ function refreshHud() {
   refreshBuildButtons();
 }
 
-function objectiveText() {
-  if (world.over) return world.player.dead ? 'You did not survive.' : '';
-  if (isNight(world)) {
-    return world.structures.some((s) => s.type === 'campfire')
-      ? 'Night: stay in the firelight — wolves fear the flame.'
-      : 'Night! You are freezing — build a campfire (1) now!';
-  }
-  const hasFire = world.structures.some((s) => s.type === 'campfire');
-  if (!hasFire) return 'Gather wood + stone, then build a campfire (1) before dark.';
-  if (world.player.hunger < 40) return 'You are hungry — eat berries (Q) or gather more.';
-  return 'Campfire lit. Gather, build walls (2), survive the night.';
-}
-
-function escapeHtml(text) {
-  return text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+for (const [key, btn] of Object.entries(hud.buildButtons)) {
+  btn.addEventListener('click', () => selectBuild(key));
 }
 
 // ---- Overlays ----
@@ -144,10 +153,6 @@ function beginGame() {
   sfx.click();
 }
 
-btnBegin.addEventListener('click', beginGame);
-btnAgain.addEventListener('click', () => window.location.reload());
-btnMute.addEventListener('click', () => toggleMute());
-
 function toggleMute() {
   world.muted = !world.muted;
   setMuted(world.muted);
@@ -155,13 +160,18 @@ function toggleMute() {
 }
 
 function showGameOver() {
+  const nights = world.day - 1;
   overStats.textContent =
-    `Survived ${world.day - 1} night${world.day - 1 === 1 ? '' : 's'} · ` +
+    `Survived ${nights} night${nights === 1 ? '' : 's'} · ` +
     `${world.stats.gathered} gathered · ${world.stats.built} built · ` +
     `${world.stats.wolvesDrivenOff} wolves driven off`;
   overOverlay.classList.remove('hidden');
   sfx.gameOver();
 }
+
+btnBegin.addEventListener('click', beginGame);
+btnAgain.addEventListener('click', () => window.location.reload());
+btnMute.addEventListener('click', () => toggleMute());
 
 // ---- Input actions ----
 input.onKey = (action, arg) => {
@@ -190,9 +200,7 @@ input.onKey = (action, arg) => {
     refreshBuildButtons();
     return;
   }
-  if (action === 'eat') {
-    if (eat(world, arg)) sfx.eat();
-  }
+  if (action === 'eat' && eat(world, arg)) sfx.eat();
 };
 
 input.onClick = (wx, wy) => {
@@ -205,21 +213,18 @@ input.onClick = (wx, wy) => {
   if (p.dead || world.over || world.paused) return;
   p.facing = wx >= p.x ? 1 : -1;
   if (p.build) {
-    const built = buildAt(world, p.build, wx, wy);
-    if (built) {
+    if (buildAt(world, p.build, wx, wy)) {
       sfx.build();
       if (!canAfford(world, p.build)) p.build = null;
     } else {
       sfx.click();
-      world.messages.unshift({ text: 'Cannot build there — too close to something.', at: world.time, day: world.day });
-      if (world.messages.length > 4) world.messages.pop();
+      say('Cannot build there — too close to something.');
     }
     refreshBuildButtons();
     return;
   }
-  // Axe first: a wolf near the click takes the hit.
-  const hits = axeAttack(world, wx, wy);
-  if (hits > 0) {
+  // The axe goes first: a wolf near the click takes the hit.
+  if (axeAttack(world, wx, wy) > 0) {
     sfx.chop();
     return;
   }
@@ -236,24 +241,21 @@ function stepPlayer(dt) {
   p.vx = mv.x * PLAYER.speed;
   p.vy = mv.y * PLAYER.speed;
   if (mv.x !== 0) p.facing = mv.x > 0 ? 1 : -1;
-  let nx = p.x + p.vx * dt;
-  let ny = p.y + p.vy * dt;
-  nx = Math.max(24, Math.min(WORLD.width - 24, nx));
-  ny = Math.max(24, Math.min(WORLD.height - 24, ny));
-  // Resources and structures are solid.
+  let nx = Math.max(24, Math.min(WORLD.width - 24, p.x + p.vx * dt));
+  let ny = Math.max(24, Math.min(WORLD.height - 24, p.y + p.vy * dt));
+  // Resources and structures are solid: slide around them.
+  const body = 22 + PLAYER.radius * 0.6;
   for (const r of world.resources) {
     const d = Math.hypot(r.x - nx, r.y - ny);
-    const min = 22 + PLAYER.radius * 0.6;
-    if (d < min && d > 0) {
-      nx = r.x + ((nx - r.x) / d) * min;
-      ny = r.y + ((ny - r.y) / d) * min;
+    if (d < body && d > 0) {
+      nx = r.x + ((nx - r.x) / d) * body;
+      ny = r.y + ((ny - r.y) / d) * body;
     }
   }
   for (const s of world.structures) {
     if (s.type === 'wall') {
-      if (nx > s.x - 34 && nx < s.x + 34 && Math.abs(ny - s.y) < 16) {
-        ny = p.y; // slide along the fence line
-      }
+      // A wall is a fence line: slide along it, never through it.
+      if (nx > s.x - 34 && nx < s.x + 34 && Math.abs(ny - s.y) < 16) ny = p.y;
       continue;
     }
     const d = Math.hypot(s.x - nx, s.y - ny);
@@ -263,7 +265,6 @@ function stepPlayer(dt) {
       ny = s.y + ((ny - s.y) / d) * min;
     }
   }
-  // A wall still blocks a step that would cross it.
   if (wallBlocks(world, p.x, p.y, nx, ny)) {
     nx = p.x;
     ny = p.y;
@@ -286,11 +287,11 @@ function frame(now) {
     stepWolves(world, dt, transition === 'dusk');
     if (transition === 'dusk') {
       sfx.dusk();
-      world.messages.unshift({ text: 'Night falls. Stay near the fire.', at: world.time, day: world.day });
+      say('Night falls. Stay near the fire.');
     }
     if (transition === 'dawn') {
       sfx.dawn();
-      world.messages.unshift({ text: `Dawn of Day ${world.day}. You survived the night!`, at: world.time, day: world.day });
+      say(`Dawn of Day ${world.day}. You survived the night!`);
     }
     stepFx(world, dt);
     if (world.over && !overShown) {
@@ -320,7 +321,7 @@ if (shotName) {
   refreshHud();
   window.__shotReady = true;
 } else {
-  world.messages.unshift({ text: 'Day 1 — gather wood and stone before dark.', at: 0, day: 1 });
+  say('Day 1 — gather wood and stone before dark.');
   refreshHud();
   requestAnimationFrame(frame);
 }

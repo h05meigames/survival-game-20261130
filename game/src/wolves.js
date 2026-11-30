@@ -1,98 +1,121 @@
-// Grey wolves of Embervale: they hunt at night, circle the campfire's
-// light, and are driven off by an axe or a wall. They never spawn in
-// daylight, and they never step inside a lit fire's glow.
+// EMBERVALE — the grey wolves, rewritten in the post-open session.
+// They only hunt after dark: they circle the clearing at a wary
+// distance, close in once they smell the wanderer, and break off the
+// moment they come too close to a lit campfire. An axe swing, or a
+// palisade wall in the way, sends them packing — a driven-off wolf
+// drops meat.
 import { CAMPFIRE, PLAYER, WOLF, WORLD } from './config.js';
 import { addFloater, addMessage, isNight, nearFire, wallBlocks } from './world.js';
 import { makeRng } from './random.js';
 
-let rng = makeRng(20261130);
+// One private stream for spawn positions, so a night's pack always
+// arrives from the same directions for the same seed.
+const spawnDice = makeRng(20261130);
 
-/** Spawn the night's pack at the world edge, out of sight of the player. */
+function distanceToFire(world, x, y) {
+  let closest = Infinity;
+  for (const built of world.structures) {
+    if (built.type !== 'campfire') continue;
+    const d = Math.hypot(built.x - x, built.y - y);
+    if (d < closest) closest = d;
+  }
+  return closest;
+}
+
+function closestFire(world, x, y) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const built of world.structures) {
+    if (built.type !== 'campfire') continue;
+    const d = Math.hypot(built.x - x, built.y - y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = built;
+    }
+  }
+  return best;
+}
+
+/** Bring the night's pack in from the dark beyond the clearing. */
 export function spawnPack(world) {
   const count = WOLF.packForNight(world.night + 1);
   const p = world.player;
   for (let i = 0; i < count; i += 1) {
-    const angle = rng() * Math.PI * 2;
-    const dist = 620 + rng() * 260;
-    let x = p.x + Math.cos(angle) * dist;
-    let y = p.y + Math.sin(angle) * dist;
-    x = Math.max(40, Math.min(WORLD.width - 40, x));
-    y = Math.max(40, Math.min(WORLD.height - 40, y));
+    const bearing = spawnDice() * Math.PI * 2;
+    const range = 620 + spawnDice() * 260;
+    const x = Math.max(40, Math.min(WORLD.width - 40, p.x + Math.cos(bearing) * range));
+    const y = Math.max(40, Math.min(WORLD.height - 40, p.y + Math.sin(bearing) * range));
     world.wolves.push({
-      x, y,
+      x,
+      y,
       health: WOLF.maxHealth,
       cooldown: 0,
-      state: 'stalk', // stalk -> chase -> attack -> flee
+      state: 'stalk',
       growl: 0,
-      phase: rng() * Math.PI * 2,
+      phase: spawnDice() * Math.PI * 2,
     });
   }
   addMessage(world, `Howls in the dark — ${count} wolves are hunting!`);
 }
 
-/** One wolf's step: stalk, chase, bite, or flee from firelight. */
+/** Decide what one wolf does this step, then move and maybe bite. */
 export function stepWolf(world, wolf, dt) {
   const p = world.player;
   wolf.cooldown = Math.max(0, wolf.cooldown - dt);
   wolf.growl = Math.max(0, wolf.growl - dt);
+  if (wolf.health <= 0) return;
+
   const dx = p.x - wolf.x;
   const dy = p.y - wolf.y;
   const dist = Math.hypot(dx, dy) || 1;
-  const fire = nearFire(world, wolf.x, wolf.y);
-  const fireDist = nearestFireDist(world, wolf.x, wolf.y);
+  const fireDist = distanceToFire(world, wolf.x, wolf.y);
 
-  if (wolf.health <= 0) return;
-  if (p.dead) {
-    wolf.state = 'wander';
-  } else if (fireDist < WOLF.fireFearRadius) {
-    wolf.state = 'flee';
-  } else if (dist < 260 || wolf.state === 'chase') {
-    wolf.state = 'chase';
-  } else {
-    wolf.state = 'stalk';
-  }
+  // Stalk, chase, flee — in that order of fear and hunger.
+  if (p.dead) wolf.state = 'wander';
+  else if (fireDist < WOLF.fireFearRadius) wolf.state = 'flee';
+  else if (dist < 260 || wolf.state === 'chase') wolf.state = 'chase';
+  else wolf.state = 'stalk';
 
   let speed = 0;
-  let tx = wolf.x;
-  let ty = wolf.y;
+  let targetX = wolf.x;
+  let targetY = wolf.y;
   if (wolf.state === 'chase') {
     speed = WOLF.speed;
-    tx = p.x;
-    ty = p.y;
+    targetX = p.x;
+    targetY = p.y;
   } else if (wolf.state === 'stalk') {
     speed = WOLF.stalkSpeed;
-    // Circle the player at a wary distance.
     const orbit = 300;
-    tx = p.x + Math.cos(wolf.phase) * orbit;
-    ty = p.y + Math.sin(wolf.phase) * orbit;
+    targetX = p.x + Math.cos(wolf.phase) * orbit;
+    targetY = p.y + Math.sin(wolf.phase) * orbit;
     wolf.phase += dt * 0.5;
   } else if (wolf.state === 'flee') {
     speed = WOLF.speed * 1.1;
-    // Run away from the nearest fire.
-    const f = nearestFire(world, wolf.x, wolf.y);
-    const fx = f ? f.x : p.x;
-    const fy = f ? f.y : p.y;
-    tx = wolf.x + (wolf.x - fx);
-    ty = wolf.y + (wolf.y - fy);
+    const fire = closestFire(world, wolf.x, wolf.y);
+    const fx = fire ? fire.x : p.x;
+    const fy = fire ? fire.y : p.y;
+    targetX = wolf.x + (wolf.x - fx);
+    targetY = wolf.y + (wolf.y - fy);
   } else {
     speed = WOLF.stalkSpeed * 0.5;
-    tx = wolf.x + Math.cos(wolf.phase) * 40;
-    ty = wolf.y + Math.sin(wolf.phase) * 40;
+    targetX = wolf.x + Math.cos(wolf.phase) * 40;
+    targetY = wolf.y + Math.sin(wolf.phase) * 40;
     wolf.phase += dt * 0.3;
   }
 
-  const mx = tx - wolf.x;
-  const my = ty - wolf.y;
+  const mx = targetX - wolf.x;
+  const my = targetY - wolf.y;
   const m = Math.hypot(mx, my) || 1;
-  const nx = wolf.x + (mx / m) * speed * dt;
-  const ny = wolf.y + (my / m) * speed * dt;
-  if (!wallBlocks(world, wolf.x, wolf.y, nx, ny)) {
-    wolf.x = Math.max(20, Math.min(WORLD.width - 20, nx));
-    wolf.y = Math.max(20, Math.min(WORLD.height - 20, ny));
+  const nextX = wolf.x + (mx / m) * speed * dt;
+  const nextY = wolf.y + (my / m) * speed * dt;
+  if (!wallBlocks(world, wolf.x, wolf.y, nextX, nextY)) {
+    wolf.x = Math.max(20, Math.min(WORLD.width - 20, nextX));
+    wolf.y = Math.max(20, Math.min(WORLD.height - 20, nextY));
   }
 
-  // Bite when close enough.
-  if (!p.dead && dist < PLAYER.radius + WOLF.radius + 6 && wolf.cooldown <= 0) {
+  // A bite lands when the wolf closes to axe range of the wanderer.
+  const biteRange = PLAYER.radius + WOLF.radius + 6;
+  if (!p.dead && dist < biteRange && wolf.cooldown <= 0) {
     wolf.cooldown = WOLF.attackCooldown;
     wolf.growl = 0.6;
     p.health = Math.max(0, p.health - WOLF.damage);
@@ -107,11 +130,11 @@ export function stepWolf(world, wolf, dt) {
   }
 }
 
-/** Step every wolf; spawn the pack at dusk. Returns 'spawned' on a new pack. */
+/** Step the whole pack; a new pack arrives at dusk, the dead drop
+ *  meat, and dawn sends the survivors back into the pines. */
 export function stepWolves(world, dt, dusk) {
   if (dusk) spawnPack(world);
   for (const wolf of world.wolves) stepWolf(world, wolf, dt);
-  // Remove the dead (they drop meat) and any that fled far away.
   const before = world.wolves.length;
   world.wolves = world.wolves.filter((wolf) => {
     if (wolf.health > 0) return true;
@@ -122,50 +145,31 @@ export function stepWolves(world, dt, dusk) {
     return false;
   });
   if (!isNight(world) && world.wolves.length > 0 && before > 0) {
-    // Dawn: survivors melt back into the pines.
     world.wolves = [];
     addMessage(world, 'Dawn breaks. The wolves are gone.');
   }
 }
 
-/** The player's axe swing: hurt wolves in range. Returns hits landed. */
+/** The wanderer's axe: every wolf near the click takes a hit and is
+ *  knocked back a step. Returns how many wolves were struck. */
 export function axeAttack(world, wx, wy) {
   const p = world.player;
   if (p.dead || world.over) return 0;
   p.swing = 0.28;
-  let hits = 0;
+  let struck = 0;
+  const reach = PLAYER.attackRange + WOLF.radius;
   for (const wolf of world.wolves) {
-    if (Math.hypot(wolf.x - wx, wolf.y - wy) < PLAYER.attackRange + WOLF.radius) {
-      wolf.health -= PLAYER.axeDamage;
-      wolf.growl = 0.5;
-      hits += 1;
-      addFloater(world, wolf.x, wolf.y - 24, 'WHACK!', '#ffd27a');
-      // A hurt wolf backs off a little.
-      const dx = wolf.x - p.x;
-      const dy = wolf.y - p.y;
-      const d = Math.hypot(dx, dy) || 1;
-      wolf.x += (dx / d) * 26;
-      wolf.y += (dy / d) * 26;
-    }
+    if (Math.hypot(wolf.x - wx, wolf.y - wy) >= reach) continue;
+    wolf.health -= PLAYER.axeDamage;
+    wolf.growl = 0.5;
+    struck += 1;
+    addFloater(world, wolf.x, wolf.y - 24, 'WHACK!', '#ffd27a');
+    // A hurt wolf gives ground: shove it away from the wanderer.
+    const dx = wolf.x - p.x;
+    const dy = wolf.y - p.y;
+    const d = Math.hypot(dx, dy) || 1;
+    wolf.x += (dx / d) * 26;
+    wolf.y += (dy / d) * 26;
   }
-  return hits;
-}
-
-function nearestFire(world, x, y) {
-  let best = null;
-  let bestDist = Infinity;
-  for (const s of world.structures) {
-    if (s.type !== 'campfire') continue;
-    const d = Math.hypot(s.x - x, s.y - y);
-    if (d < bestDist) {
-      bestDist = d;
-      best = s;
-    }
-  }
-  return best;
-}
-
-function nearestFireDist(world, x, y) {
-  const f = nearestFire(world, x, y);
-  return f ? Math.hypot(f.x - x, f.y - y) : Infinity;
+  return struck;
 }
