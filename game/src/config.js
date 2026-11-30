@@ -62,7 +62,10 @@ export const GATHER = {
 };
 
 export const FOOD = {
-  berry: { hunger: 16, health: 2, label: 'Berries' },
+  // Post-open revision 2 (same session, later message): berries are a
+  // little more filling (16 -> 18) so a day of foraging sustains the
+  // first night without forcing a wolf kill for food.
+  berry: { hunger: 18, health: 2, label: 'Berries' },
   meat: { hunger: 34, health: 4, label: 'Wolf Meat' },
 };
 
