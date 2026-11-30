@@ -8,11 +8,13 @@
 </head>
 <body>
 <div id="app">
+  <!-- Title row: the game name and the day/night clock. -->
   <header>
     <h1>EMBERVALE <span>survive the long night</span></h1>
     <div id="clock-box"><span id="day-night">☀️ Day</span> · <span id="clock">Day 1 · 06:00 Day</span></div>
   </header>
 
+  <!-- Needs bars and the five inventory slots. -->
   <div id="hud">
     <div class="bars">
       <div class="bar-row"><span class="bar-label">❤️ Health</span><div class="bar"><div id="bar-health" class="fill health"></div></div><span id="health-text" class="bar-num">100</span></div>
@@ -28,6 +30,7 @@
     </div>
   </div>
 
+  <!-- The canvas, with the message log, objective and overlays on top. -->
   <div id="stage">
     <canvas id="game" width="1280" height="720"></canvas>
     <div id="messages" aria-live="polite"></div>
@@ -50,6 +53,7 @@
     </div>
   </div>
 
+  <!-- Build buttons and the mute toggle. -->
   <div id="build-bar" aria-label="Build">
     <span class="build-title">Build:</span>
     <button id="build-campfire" class="build-btn">🔥 Campfire <span class="cost"></span> <kbd>1</kbd></button>

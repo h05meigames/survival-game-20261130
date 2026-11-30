@@ -1,97 +1,328 @@
-/* EMBERVALE — HUD in the same wood-and-ember art as the world. */
-* { box-sizing: border-box; }
+/* EMBERVALE — the page around the canvas, rewritten in the post-open
+   session: the same wood-and-ember look, laid out in my own order.
+   Every selector here matches an id or class in index.html; the game
+   logic never touches these rules, only the HUD text inside them. */
+* {
+  box-sizing: border-box;
+}
+
 body {
-  margin: 0;
   background: #1d2416;
   color: #f2e8d5;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  margin: 0;
 }
-#app { max-width: 1300px; margin: 0 auto; padding: 10px 12px 18px; }
+
+#app {
+  margin: 0 auto;
+  max-width: 1300px;
+  padding: 10px 12px 18px;
+}
+
+/* The title row: name on the left, clock on the right. */
 header {
-  display: flex; justify-content: space-between; align-items: baseline;
-  border-bottom: 2px solid #4a5a34; padding-bottom: 6px; margin-bottom: 8px;
+  align-items: baseline;
+  border-bottom: 2px solid #4a5a34;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
 }
-h1 { margin: 0; font-size: 26px; letter-spacing: 3px; color: #ffb347; }
-h1 span { font-size: 13px; letter-spacing: 1px; color: #c9b98f; font-weight: 400; }
-#clock-box { font-size: 15px; color: #ffe9a8; }
-#day-night.night { color: #9db8ff; }
 
-#hud { display: flex; gap: 16px; align-items: stretch; margin-bottom: 8px; }
-.bars { flex: 1; display: flex; flex-direction: column; gap: 5px; justify-content: center; }
-.bar-row { display: flex; align-items: center; gap: 8px; }
-.bar-label { width: 86px; font-size: 13px; }
-.bar { flex: 1; height: 14px; background: #10160b; border: 1px solid #4a5a34; border-radius: 7px; overflow: hidden; }
-.fill { height: 100%; transition: width 0.25s; }
-.fill.health { background: linear-gradient(#ff8a7a, #d63c2a); }
-.fill.hunger { background: linear-gradient(#ffc46b, #e08a1e); }
-.fill.warmth { background: linear-gradient(#ffb347, #ff5e2e); }
-.fill.low { animation: pulse 0.8s infinite alternate; }
-@keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.7); } }
-.bar-num { width: 30px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+h1 {
+  color: #ffb347;
+  font-size: 26px;
+  letter-spacing: 3px;
+  margin: 0;
+}
 
-#inventory { display: flex; gap: 6px; }
+h1 span {
+  color: #c9b98f;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 1px;
+}
+
+#clock-box {
+  color: #ffe9a8;
+  font-size: 15px;
+}
+
+#day-night.night {
+  color: #9db8ff;
+}
+
+/* HUD: three need bars on the left, five inventory slots on the right. */
+#hud {
+  align-items: stretch;
+  display: flex;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.bars {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  justify-content: center;
+}
+
+.bar-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.bar-label {
+  font-size: 13px;
+  width: 86px;
+}
+
+.bar {
+  background: #10160b;
+  border: 1px solid #4a5a34;
+  border-radius: 7px;
+  flex: 1;
+  height: 14px;
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  transition: width 0.25s;
+}
+
+.fill.health {
+  background: linear-gradient(#ff8a7a, #d63c2a);
+}
+
+.fill.hunger {
+  background: linear-gradient(#ffc46b, #e08a1e);
+}
+
+.fill.warmth {
+  background: linear-gradient(#ffb347, #ff5e2e);
+}
+
+.fill.low {
+  animation: pulse 0.8s infinite alternate;
+}
+
+@keyframes pulse {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.7); }
+}
+
+.bar-num {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  width: 30px;
+}
+
+#inventory {
+  display: flex;
+  gap: 6px;
+}
+
 .slot {
-  min-width: 64px; padding: 6px 8px 4px; text-align: center;
-  background: #2c3a20; border: 1px solid #4a5a34; border-radius: 8px;
-  font-size: 17px; line-height: 1.1;
+  background: #2c3a20;
+  border: 1px solid #4a5a34;
+  border-radius: 8px;
+  font-size: 17px;
+  line-height: 1.1;
+  min-width: 64px;
+  padding: 6px 8px 4px;
+  text-align: center;
 }
-.slot span { font-weight: 700; font-size: 16px; }
-.slot label { display: block; font-size: 10px; color: #c9b98f; margin-top: 2px; }
 
-#stage { position: relative; }
+.slot span {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.slot label {
+  color: #c9b98f;
+  display: block;
+  font-size: 10px;
+  margin-top: 2px;
+}
+
+/* The stage: canvas with messages, objective and overlays on top. */
+#stage {
+  position: relative;
+}
+
 #game {
-  display: block; width: 100%; height: auto;
-  border: 2px solid #4a5a34; border-radius: 8px;
-  background: #5d7d3a; cursor: crosshair;
+  background: #5d7d3a;
+  border: 2px solid #4a5a34;
+  border-radius: 8px;
+  cursor: crosshair;
+  display: block;
+  height: auto;
+  width: 100%;
 }
-#messages {
-  position: absolute; left: 12px; bottom: 44px;
-  font-size: 13px; line-height: 1.5; text-shadow: 0 1px 3px #000;
-  pointer-events: none; color: #ffe9a8;
-}
-#objective {
-  position: absolute; left: 12px; top: 10px;
-  font-size: 14px; font-weight: 600; color: #fff;
-  text-shadow: 0 1px 4px #000, 0 0 12px rgba(0,0,0,0.6);
-  pointer-events: none; max-width: 70%;
-}
-.overlay {
-  position: absolute; inset: 0; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; text-align: center;
-  background: rgba(12, 18, 8, 0.82); border-radius: 8px; padding: 24px;
-}
-.overlay.hidden { display: none; }
-.overlay h2 { margin: 0 0 6px; font-size: 44px; letter-spacing: 6px; color: #ffb347; }
-.overlay .tagline { font-style: italic; color: #ffe9a8; margin: 0 0 14px; }
-.overlay p { max-width: 560px; line-height: 1.55; margin: 6px 0; }
-.overlay .keys { font-size: 13px; color: #c9b98f; }
-.overlay button, #btn-again {
-  margin-top: 14px; padding: 12px 28px; font-size: 17px; font-weight: 700;
-  color: #1d2416; background: #ffb347; border: none; border-radius: 8px; cursor: pointer;
-}
-.overlay button:hover { background: #ffc46b; }
 
+#messages {
+  bottom: 44px;
+  color: #ffe9a8;
+  font-size: 13px;
+  left: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+  position: absolute;
+  text-shadow: 0 1px 3px #000;
+}
+
+#objective {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  left: 12px;
+  max-width: 70%;
+  pointer-events: none;
+  position: absolute;
+  text-shadow: 0 1px 4px #000, 0 0 12px rgba(0, 0, 0, 0.6);
+  top: 10px;
+}
+
+.overlay {
+  align-items: center;
+  background: rgba(12, 18, 8, 0.82);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: absolute;
+  text-align: center;
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.overlay h2 {
+  color: #ffb347;
+  font-size: 44px;
+  letter-spacing: 6px;
+  margin: 0 0 6px;
+}
+
+.overlay .tagline {
+  color: #ffe9a8;
+  font-style: italic;
+  margin: 0 0 14px;
+}
+
+.overlay p {
+  line-height: 1.55;
+  margin: 6px 0;
+  max-width: 560px;
+}
+
+.overlay .keys {
+  color: #c9b98f;
+  font-size: 13px;
+}
+
+.overlay button,
+#btn-again {
+  background: #ffb347;
+  border: none;
+  border-radius: 8px;
+  color: #1d2416;
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 700;
+  margin-top: 14px;
+  padding: 12px 28px;
+}
+
+.overlay button:hover {
+  background: #ffc46b;
+}
+
+/* Build bar under the canvas, mute button pinned to the right. */
 #build-bar {
-  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-  margin-top: 8px; padding: 8px 10px;
-  background: #2c3a20; border: 1px solid #4a5a34; border-radius: 8px;
+  align-items: center;
+  background: #2c3a20;
+  border: 1px solid #4a5a34;
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
 }
-.build-title { font-weight: 700; color: #ffe9a8; }
+
+.build-title {
+  color: #ffe9a8;
+  font-weight: 700;
+}
+
 .build-btn {
-  padding: 7px 12px; font-size: 14px; color: #f2e8d5;
-  background: #3d4f2a; border: 1px solid #6b7d4a; border-radius: 7px; cursor: pointer;
+  background: #3d4f2a;
+  border: 1px solid #6b7d4a;
+  border-radius: 7px;
+  color: #f2e8d5;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 7px 12px;
 }
-.build-btn:hover { background: #4a5f34; }
-.build-btn.selected { background: #ffb347; color: #1d2416; border-color: #ffb347; font-weight: 700; }
-.build-btn.unaffordable { opacity: 0.55; }
+
+.build-btn:hover {
+  background: #4a5f34;
+}
+
+.build-btn.selected {
+  background: #ffb347;
+  border-color: #ffb347;
+  color: #1d2416;
+  font-weight: 700;
+}
+
+.build-btn.unaffordable {
+  opacity: 0.55;
+}
+
 .build-btn kbd {
-  background: rgba(0,0,0,0.3); border-radius: 4px; padding: 1px 5px; font-size: 11px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 1px 5px;
 }
-.build-btn .cost { font-size: 12px; color: #ffe9a8; }
-.build-btn.selected .cost { color: #1d2416; }
-.build-hint { font-size: 12px; color: #c9b98f; }
+
+.build-btn .cost {
+  color: #ffe9a8;
+  font-size: 12px;
+}
+
+.build-btn.selected .cost {
+  color: #1d2416;
+}
+
+.build-hint {
+  color: #c9b98f;
+  font-size: 12px;
+}
+
 .mute-btn {
-  margin-left: auto; padding: 7px 12px; font-size: 13px; color: #f2e8d5;
-  background: transparent; border: 1px solid #6b7d4a; border-radius: 7px; cursor: pointer;
+  background: transparent;
+  border: 1px solid #6b7d4a;
+  border-radius: 7px;
+  color: #f2e8d5;
+  cursor: pointer;
+  font-size: 13px;
+  margin-left: auto;
+  padding: 7px 12px;
 }
-footer { margin-top: 8px; font-size: 12.5px; color: #a8b08a; line-height: 1.5; }
+
+footer {
+  color: #a8b08a;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-top: 8px;
+}

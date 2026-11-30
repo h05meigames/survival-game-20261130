@@ -1,10 +1,12 @@
-// EMBERVALE — tuning constants. One place for every number the
-// survival rules use, so balancing is a single-file change.
+// EMBERVALE — every number the survival rules use, in one place.
+// Balance lives here and nowhere else: change a value below and the
+// whole game retunes, from how fast hunger bites to how many wolves
+// come out on the third night.
 export const WORLD = { width: 2400, height: 1600 };
 export const VIEW = { width: 1280, height: 720 };
 
-// A full day is DAY_SECONDS of daylight then NIGHT_SECONDS of dark.
-// Night is when the cold bites and the wolves come out.
+// One cycle is DAY_SECONDS of daylight and then NIGHT_SECONDS of dark.
+// The dark is when the cold bites and the wolves come out to hunt.
 export const DAY_SECONDS = 75;
 export const NIGHT_SECONDS = 45;
 export const CYCLE_SECONDS = DAY_SECONDS + NIGHT_SECONDS;
@@ -22,9 +24,8 @@ export const PLAYER = {
   hungerPerSecond: 0.55,
   starvePerSecond: 2.5,
   // Warmth drains at night away from a campfire; a lit fire refills it.
-  // Night 1 tuning (post-open revision): the first night used to freeze a
-  // player who had not yet built a fire before they could reach one, so
-  // the chill is gentler and a lit fire warms a wider ring.
+  // First-night tuning: the chill is gentle (3.2, not 4.0) so a player
+  // who has not built a fire yet can still reach one before freezing.
   chillPerSecond: 3.2,
   freezePerSecond: 2.0,
   warmPerSecond: 18,
@@ -44,6 +45,8 @@ export const WOLF = {
   packForNight: (night) => Math.min(2 + night, 6),
 };
 
+// A lit campfire warms a wide ring (235, not 210): the fire is the one
+// safe place on the first night, and it should feel like it.
 export const CAMPFIRE = { lightRadius: 190, warmRadius: 235, burnSeconds: Infinity };
 export const SHELTER = { healPerSecond: 2.5, warmRadius: 120 };
 
@@ -61,10 +64,9 @@ export const GATHER = {
   grass: { hits: 1, yield: { fiber: 2 }, label: 'Dry Grass' },
 };
 
+// Berries are a little more filling (18, not 16) so a day spent
+// foraging sustains the first night without forcing a wolf kill.
 export const FOOD = {
-  // Post-open revision 2 (same session, later message): berries are a
-  // little more filling (16 -> 18) so a day of foraging sustains the
-  // first night without forcing a wolf kill for food.
   berry: { hunger: 18, health: 2, label: 'Berries' },
   meat: { hunger: 34, health: 4, label: 'Wolf Meat' },
 };
