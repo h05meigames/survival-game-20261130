@@ -1,58 +1,102 @@
-// All of EMBERVALE's sound is synthesised with WebAudio — short
-// oscillator blips, no audio files, nothing fetched. Audio starts on the
-// first user gesture, as browsers require.
-let ctx = null;
+// EMBERVALE — sound effects, synthesised with plain WebAudio.
+// No audio files are loaded: every chop, chime and howl is built from
+// oscillators and filtered noise at the moment it plays.
+let audioCtx = null;
 let muted = false;
 
-function ensure() {
-  if (!ctx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    ctx = new AC();
-  }
-  if (ctx.state === 'suspended') void ctx.resume();
-  return ctx;
+function context() {
+  if (audioCtx) return audioCtx;
+  const AudioCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtor) return null;
+  audioCtx = new AudioCtor();
+  return audioCtx;
 }
 
+/** Call from a user gesture so the browser lets sound start. */
 export function unlockAudio() {
-  ensure();
+  const ctx = context();
+  if (ctx && ctx.state === 'suspended') void ctx.resume();
 }
 
 export function setMuted(value) {
   muted = value;
 }
 
-export function isMuted() {
-  return muted;
+function tone(freq, seconds, kind, volume, slideTo) {
+  if (muted) return;
+  const ctx = context();
+  if (!ctx) return;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const now = ctx.currentTime;
+  osc.type = kind || 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + seconds);
+  gain.gain.setValueAtTime(volume || 0.12, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + seconds);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + seconds + 0.02);
 }
 
-/** A short tone: `freq` Hz, `dur` seconds, `type` waveform, `gain` volume. */
-function blip(freq, dur, type, gain, slideTo) {
+function noiseBurst(seconds, volume, lowpass) {
   if (muted) return;
-  const ac = ensure();
-  if (!ac) return;
-  const osc = ac.createOscillator();
-  const g = ac.createGain();
-  osc.type = type || 'sine';
-  osc.frequency.setValueAtTime(freq, ac.currentTime);
-  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, ac.currentTime + dur);
-  g.gain.setValueAtTime(gain || 0.12, ac.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur);
-  osc.connect(g);
-  g.connect(ac.destination);
-  osc.start();
-  osc.stop(ac.currentTime + dur + 0.02);
+  const ctx = context();
+  if (!ctx) return;
+  const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = lowpass || 900;
+  const gain = ctx.createGain();
+  gain.gain.value = volume || 0.18;
+  source.connect(filter).connect(gain).connect(ctx.destination);
+  source.start();
+}
+
+function after(ms, fn) {
+  window.setTimeout(() => {
+    if (!muted) fn();
+  }, ms);
 }
 
 export const sfx = {
-  chop() { blip(190, 0.09, 'triangle', 0.16, 120); },
-  gather() { blip(520, 0.12, 'sine', 0.14, 780); },
-  build() { blip(240, 0.16, 'square', 0.08, 360); blip(480, 0.1, 'sine', 0.1, 640); },
-  eat() { blip(420, 0.08, 'sine', 0.12, 300); },
-  hurt() { blip(140, 0.22, 'sawtooth', 0.14, 70); },
-  growl() { blip(85, 0.5, 'sawtooth', 0.1, 55); },
-  dusk() { blip(330, 0.4, 'sine', 0.1, 165); },
-  dawn() { blip(392, 0.3, 'sine', 0.1, 587); },
-  gameOver() { blip(220, 0.7, 'triangle', 0.14, 55); },
-  click() { blip(660, 0.05, 'sine', 0.08); },
+  click() {
+    tone(660, 0.06, 'triangle', 0.08);
+  },
+  chop() {
+    noiseBurst(0.09, 0.22, 700);
+    tone(140, 0.09, 'square', 0.06, 70);
+  },
+  gather() {
+    tone(520, 0.1, 'sine', 0.1);
+    after(90, () => tone(780, 0.14, 'sine', 0.1));
+  },
+  eat() {
+    tone(300, 0.07, 'sine', 0.1, 180);
+    after(110, () => tone(240, 0.08, 'sine', 0.09, 150));
+  },
+  build() {
+    tone(220, 0.08, 'square', 0.07);
+    after(90, () => tone(180, 0.08, 'square', 0.07));
+    after(180, () => tone(260, 0.12, 'square', 0.06));
+  },
+  dusk() {
+    tone(196, 0.7, 'sawtooth', 0.05, 98);
+    after(250, () => tone(147, 0.8, 'sawtooth', 0.04, 82));
+  },
+  dawn() {
+    tone(392, 0.16, 'sine', 0.09);
+    after(140, () => tone(523, 0.16, 'sine', 0.09));
+    after(280, () => tone(659, 0.28, 'sine', 0.09));
+  },
+  gameOver() {
+    tone(330, 0.3, 'triangle', 0.1, 220);
+    after(280, () => tone(220, 0.4, 'triangle', 0.1, 147));
+    after(620, () => tone(165, 0.7, 'triangle', 0.09, 98));
+  },
 };

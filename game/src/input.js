@@ -1,72 +1,95 @@
-// Keyboard + mouse input for EMBERVALE. The canvas listens for clicks
-// (gather / attack / place a build) and the page listens for keys.
-// `screenToWorld` is set by main.js once the camera exists.
+// EMBERVALE — keyboard and mouse.
+// The canvas reports clicks in world coordinates; the page reports keys.
+// main.js owns what each press means (eat, build, pause); this file
+// only turns raw browser events into those intents.
 import { RECIPES } from './config.js';
+
+const DIRECTIONS = {
+  ArrowUp: 'up',
+  KeyW: 'up',
+  ArrowDown: 'down',
+  KeyS: 'down',
+  ArrowLeft: 'left',
+  KeyA: 'left',
+  ArrowRight: 'right',
+  KeyD: 'right',
+};
+
+const BUILD_KEYS = ['Digit1', 'Digit2', 'Digit3'];
 
 export function createInput(canvas) {
   const input = {
     keys: new Set(),
-    mouse: { x: 0, y: 0, down: false, clicked: false, worldX: 0, worldY: 0 },
+    mouse: { x: 0, y: 0, down: false, worldX: 0, worldY: 0 },
+    // main.js replaces this once the camera exists.
     screenToWorld: (sx, sy) => ({ x: sx, y: sy }),
-    onKey: null, // main.js handles one-shot keys (eat, build select, pause)
-    onClick: null, // main.js handles a click in world coordinates
+    onKey: null,
+    onClick: null,
   };
 
-  const KEYMAP = {
-    ArrowUp: 'up', KeyW: 'up',
-    ArrowDown: 'down', KeyS: 'down',
-    ArrowLeft: 'left', KeyA: 'left',
-    ArrowRight: 'right', KeyD: 'right',
-  };
-
-  window.addEventListener('keydown', (event) => {
-    if (event.repeat) return;
-    const mapped = KEYMAP[event.code];
-    if (mapped) {
-      input.keys.add(mapped);
-      event.preventDefault();
-      return;
-    }
-    if (event.code === 'Digit1' || event.code === 'Digit2' || event.code === 'Digit3') {
-      const recipe = Object.keys(RECIPES)[Number(event.code.slice(-1)) - 1];
-      if (input.onKey) input.onKey('build', recipe);
-      return;
-    }
-    if (event.code === 'KeyQ' && input.onKey) input.onKey('eat', 'berry');
-    if (event.code === 'KeyF' && input.onKey) input.onKey('eat', 'meat');
-    if (event.code === 'Escape' && input.onKey) input.onKey('cancel');
-    if (event.code === 'Space') {
-      if (input.onKey) input.onKey('pause');
-      event.preventDefault();
-    }
-    if (event.code === 'KeyR' && input.onKey) input.onKey('restart');
-    if (event.code === 'KeyM' && input.onKey) input.onKey('mute');
-  });
-
-  window.addEventListener('keyup', (event) => {
-    const mapped = KEYMAP[event.code];
-    if (mapped) input.keys.delete(mapped);
-  });
-
-  canvas.addEventListener('mousemove', (event) => {
+  function trackMouse(event) {
     const rect = canvas.getBoundingClientRect();
     input.mouse.x = event.clientX - rect.left;
     input.mouse.y = event.clientY - rect.top;
-    const w = input.screenToWorld(input.mouse.x, input.mouse.y);
-    input.mouse.worldX = w.x;
-    input.mouse.worldY = w.y;
+    const world = input.screenToWorld(input.mouse.x, input.mouse.y);
+    input.mouse.worldX = world.x;
+    input.mouse.worldY = world.y;
+  }
+
+  function emit(action, arg) {
+    if (input.onKey) input.onKey(action, arg);
+  }
+
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat) return;
+    const direction = DIRECTIONS[event.code];
+    if (direction) {
+      input.keys.add(direction);
+      event.preventDefault();
+      return;
+    }
+    const buildIndex = BUILD_KEYS.indexOf(event.code);
+    if (buildIndex !== -1) {
+      emit('build', Object.keys(RECIPES)[buildIndex]);
+      return;
+    }
+    switch (event.code) {
+      case 'KeyQ':
+        emit('eat', 'berry');
+        break;
+      case 'KeyF':
+        emit('eat', 'meat');
+        break;
+      case 'Escape':
+        emit('cancel');
+        break;
+      case 'Space':
+        emit('pause');
+        event.preventDefault();
+        break;
+      case 'KeyR':
+        emit('restart');
+        break;
+      case 'KeyM':
+        emit('mute');
+        break;
+      default:
+        break;
+    }
   });
+
+  window.addEventListener('keyup', (event) => {
+    const direction = DIRECTIONS[event.code];
+    if (direction) input.keys.delete(direction);
+  });
+
+  canvas.addEventListener('mousemove', trackMouse);
 
   canvas.addEventListener('mousedown', (event) => {
     if (event.button !== 0) return;
     input.mouse.down = true;
-    const rect = canvas.getBoundingClientRect();
-    input.mouse.x = event.clientX - rect.left;
-    input.mouse.y = event.clientY - rect.top;
-    const w = input.screenToWorld(input.mouse.x, input.mouse.y);
-    input.mouse.worldX = w.x;
-    input.mouse.worldY = w.y;
-    if (input.onClick) input.onClick(w.x, w.y);
+    trackMouse(event);
+    if (input.onClick) input.onClick(input.mouse.worldX, input.mouse.worldY);
   });
 
   window.addEventListener('mouseup', () => {
@@ -77,17 +100,16 @@ export function createInput(canvas) {
   return input;
 }
 
-/** Normalised movement vector from the held keys. */
+/** A unit-length movement vector from the keys currently held down. */
 export function moveVector(input) {
-  let x = 0;
-  let y = 0;
-  if (input.keys.has('left')) x -= 1;
-  if (input.keys.has('right')) x += 1;
-  if (input.keys.has('up')) y -= 1;
-  if (input.keys.has('down')) y += 1;
-  if (x !== 0 && y !== 0) {
-    x *= Math.SQRT1_2;
-    y *= Math.SQRT1_2;
+  const vector = { x: 0, y: 0 };
+  if (input.keys.has('left')) vector.x -= 1;
+  if (input.keys.has('right')) vector.x += 1;
+  if (input.keys.has('up')) vector.y -= 1;
+  if (input.keys.has('down')) vector.y += 1;
+  if (vector.x !== 0 && vector.y !== 0) {
+    vector.x *= Math.SQRT1_2;
+    vector.y *= Math.SQRT1_2;
   }
-  return { x, y };
+  return vector;
 }
